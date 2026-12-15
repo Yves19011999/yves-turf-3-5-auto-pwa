@@ -17,7 +17,7 @@
 <div><label>Date de course</label><input id="date" type="date"></div>
 <div><label>Réunion</label><select id="meeting"><option value="">Toutes les réunions</option></select></div>
 <div><label>Course</label><select id="race"><option value="">Choisir une course</option></select></div>
-<div><label>Source principale</label><select id="source"><option value="pmu">PMU — flux public</option><option value="turfBzh">Turf.bzh — API avec clé</option></select></div>
+<div><label>Source principale</label><select id="source"><option value="pmu">PMU — flux public</option><option value="turfBzh" disabled>Turf.bzh — intégration non disponible</option></select></div>
 </div>
 <div class="actions"><button onclick="loadProgramme()">Charger automatiquement</button><button class="secondary" onclick="loadRace()">Charger partants</button><button class="secondary" onclick="refreshAll()">Actualiser</button></div>
 <div id="fetchStatus" class="status">Prêt. La collecte nécessite une connexion Internet. Si le navigateur bloque le flux PMU, configurez le proxy HTTPS fourni dans le ZIP.</div>
@@ -27,7 +27,7 @@
 <h2>2. Connexions et sources</h2>
 <div class="grid">
 <div><label>URL du proxy HTTPS (Cloudflare Worker déployé)</label><input id="proxy" placeholder="https://votre-worker.workers.dev/?url="></div>
-<div><label>Clé API Turf.bzh (réservée — intégration à venir)</label><input id="turfKey" type="password" placeholder="Clé API personnelle"></div>
+<div><label>Clé API Turf.bzh (facultative)</label><input id="turfKey" type="password" placeholder="Clé API personnelle"></div>
 </div>
 <div class="actions"><button class="secondary" onclick="saveSettings()">Enregistrer les connexions</button><button class="secondary" onclick="testSources()">Tester les sources</button></div>
 <div id="sourceStatus" class="small"></div>
@@ -54,14 +54,14 @@ const PMU='https://online.turfinfo.api.pmu.fr/rest/client/7';
 const $=id=>document.getElementById(id);
 let meetings=[], races=[], currentRace=null, horses=[], lastCalc=[];
 const weights={IPC:16,VCR:12,PH:7,IFD:12,IF:5,IR:6,IAD:9,IAH:7,EQU:4,IP:4,IC:2,ISJ:5,IDE:3,IPS:8};
+const INDICATORS=Object.keys(weights);
 const cacheKey='yvesTurf35';
 function today(){let d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 $('date').value=today();
-function settings(){try{return JSON.parse(localStorage.getItem('yt35settings')||'{}')}catch(_){localStorage.removeItem('yt35settings');return {}}}
-function esc(value){return String(value??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]))}
+function settings(){try{const value=JSON.parse(localStorage.getItem('yt35settings')||'{}');return value&&typeof value==='object'?value:{}}catch(_){localStorage.removeItem('yt35settings');return {}}}
 function saveSettings(){localStorage.setItem('yt35settings',JSON.stringify({proxy:$('proxy').value.trim(),turfKey:$('turfKey').value.trim()}));$('sourceStatus').textContent='Paramètres enregistrés sur cet appareil.'}
 function loadSettings(){let s=settings();$('proxy').value=s.proxy||'';$('turfKey').value=s.turfKey||''}
-function setStatus(msg,cls=''){ $('fetchStatus').textContent=msg; $('fetchStatus').className='status '+cls}
+function setStatus(msg,cls=''){ const el=$('fetchStatus');el.textContent=String(msg??'');el.className='status '+cls}
 async function getJSON(url){
  let s=settings(), targets=[];
  if(s.proxy) targets.push(s.proxy+encodeURIComponent(url));
@@ -107,12 +107,12 @@ async function loadRace(){
  let [mi,ri]=$('race').value.split(':').map(Number),m=meetings[mi],r=extractRaces(m)[ri];
  let date=pmuDate(),rn=m.numeroReunion||m.numReunion||mi+1,cn=r.numero||r.numCourse||ri+1;
  try{
-  setStatus('Récupération des partants R'+rn+'C'+cn+'…');
+  setStatus('Récupération des partants R'+esc(rn)+'C'+esc(cn)+'…');
   const j=await getJSON(PMU+'/programme/'+date+'/R'+rn+'/C'+cn+'/participants?specialisation=INTERNET');
   currentRace={date:$('date').value,meeting:rn,race:cn,name:r.libelle||r.nom||r.prix||'',track:m.hippodrome?.libelle||m.nomHippodrome||'',distance:r.distance||r.distanceCourse||null,discipline:r.specialite||r.typeCourse||'',raw:j};
   horses=normalizeRunners(j);
   localStorage.setItem(cacheKey+':race:'+currentRace.date+':R'+rn+'C'+cn,JSON.stringify({currentRace,horses}));
-  render();setStatus(horses.length+' partant(s) importé(s) automatiquement.','ok');
+  localStorage.setItem(cacheKey+':lastRace',JSON.stringify({key:cacheKey+':race:'+currentRace.date+':R'+rn+'C'+cn,currentRace,horses,loadedAt:new Date().toISOString()}));render();setStatus(horses.length+' partant(s) importé(s) automatiquement.','ok');
  }catch(e){setStatus('Impossible de charger les partants : '+e.message+'. La source peut avoir changé ou refuser les requêtes navigateur.','bad')}
 }
 function findArrayDeep(o,keys,depth=0){
@@ -156,23 +156,22 @@ function render(){
  $('horses').innerHTML=horses.map(h=>{let f=ipfr(h.form);return `<div class="horse"><div class="horsehead"><b>N°${esc(h.num)} — ${esc(h.name)}</b><span class="tag">IPFR ${f?f.score.toFixed(1):'ND'}</span></div><div class="small">${h.jockey?'Jockey/driver : '+esc(h.jockey)+' · ':''}${h.trainer?'Entraîneur : '+esc(h.trainer)+' · ':''}${h.form?'Musique : '+esc(h.form):'Musique indisponible'}</div></div>`}).join('');
 }
 function calcDerived(h){
- let f=ipfr(h.form),mods={};
- // Form-based indicators only; do not pretend they are full corrected metrics.
+ let f=ipfr(h.form),mods=Object.fromEntries(INDICATORS.map(key=>[key,null]));
+ // Proxys de musique brute uniquement : ils ne remplacent pas les formules historiques complètes.
  if(f){mods.IR=Math.max(0,100-(f.incidents/Math.max(1,f.n))*100);mods.IFD=f.score;mods.IPC=f.score}
- if(h.weight!==null&&h.weight!==undefined&&h.weight!=='')mods.IP= null; // requires race-specific handicap context
- return {f,mods};
+ return {f,mods,proxyIndicators:['IPC','IFD','IR'].filter(key=>mods[key]!==null)};
 }
 function calculate(){
  if(!horses.length){setStatus('Aucun partant.','warn');return}
  let out=horses.map(h=>{let d=calcDerived(h);let avail=Object.entries(d.mods).filter(([k,v])=>v!==null&&Number.isFinite(v));let den=avail.reduce((s,[k])=>s+weights[k],0);let base=den?avail.reduce((s,[k,v])=>s+v*weights[k],0)/den:null;return {...h,...d,base,coverage:den}});
  out.sort((a,b)=>(b.base??-1)-(a.base??-1));
  lastCalc=out;
- let html='<h3>Classement calculable (indicateurs disponibles)</h3><div class="tablewrap"><table><thead><tr><th>Rang</th><th>N° / cheval</th><th>IPFR</th><th>IPC*</th><th>IFD*</th><th>IR*</th><th>Couverture pondérale</th><th>Incidents</th></tr></thead><tbody>';
- out.forEach((h,i)=>html+=`<tr><td>${h.base===null?'—':i+1}</td><td>${esc(h.num)} — ${esc(h.name)}</td><td>${h.f?h.f.score.toFixed(2):'ND'}</td><td>${h.mods.IPC?.toFixed(1)??'ND'}</td><td>${h.mods.IFD?.toFixed(1)??'ND'}</td><td>${h.mods.IR?.toFixed(1)??'ND'}</td><td>${h.coverage}/100</td><td>${h.f?h.f.incidents:'ND'}</td></tr>`);
- html+='</tbody></table></div><p class="small">* IPC/IFD/IR sont ici des proxys dérivés de la musique brute, pas des versions corrigées par classe, chrono, piste ou opposition. Les 11 autres indicateurs restent ND faute de données et de formules automatisées validées.</p>';
+ let html='<h3>Classement calculable (indicateurs disponibles)</h3><div class="tablewrap"><table><thead><tr><th>Rang</th><th>N° / cheval</th><th>IPFR</th>'+INDICATORS.map(key=>`<th>${key}</th>`).join('')+'<th>Couverture</th><th>Incidents</th></tr></thead><tbody>';
+ out.forEach((h,i)=>html+=`<tr><td>${h.base===null?'—':i+1}</td><td>${esc(h.num)} — ${esc(h.name)}</td><td>${h.f?h.f.score.toFixed(2):'ND'}</td>`+INDICATORS.map(key=>`<td>${h.mods[key]===null?'ND':h.mods[key].toFixed(1)}</td>`).join('')+`<td>${h.coverage}/100</td><td>${h.f?h.f.incidents:'ND'}</td></tr>`);
+ html+='</tbody></table></div><p class="small">IPC, IFD et IR sont affichés comme proxys dérivés de la musique brute. Les autres indicateurs restent ND faute de formule historique complète et de données validées. La couverture pondérale exclut les indicateurs ND.</p>';
  let ranked=out.filter(x=>x.base!==null),sel=ranked.slice(0,8);
- html+=`<h3>Sélection calculable de huit</h3><b>${sel.map(x=>esc(x.num)).join(' – ')||'Données insuffisantes'}</b>`;
- html+=`<h3>Pronostic provisoire fondé sur les seuls indicateurs calculables</h3><b>${ranked.slice(0,5).map(x=>esc(x.num)).join(' – ')||'Non calculable'}</b>`;
+ html+=`<h3>Sélection calculable de huit</h3><b>${sel.map(x=>x.num).join(' – ')||'Données insuffisantes'}</b>`;
+ html+=`<h3>Pronostic provisoire fondé sur les seuls indicateurs calculables</h3><b>${ranked.slice(0,5).map(x=>x.num).join(' – ')||'Non calculable'}</b>`;
  html+='<p class="small warn">Aucune probabilité de victoire, Top 5, rang ou ordre exact n’est affichée. Aucun signal de pronostiqueur externe n’est incorporé. Les performances brutes doivent être enrichies et contrôlées avant validation.</p>';
  $('results').innerHTML=html;
 }
@@ -182,10 +181,11 @@ function exportCSV(){let rows=[['numero','cheval','jockey_driver','entraineur','
 async function refreshAll(){await loadProgramme();if($('race').value)await loadRace()}
 async function testSources(){
  $('sourceStatus').textContent='Test du flux PMU…';
- try{let j=await getJSON(PMU+'/programme/'+pmuDate()+'?specialisation=INTERNET');$('sourceStatus').textContent='PMU joignable. Programme JSON reçu.'; $('sourceStatus').className='small ok'}
- catch(e){$('sourceStatus').textContent='PMU non joignable depuis ce navigateur : '+e.message+'. Déployer le proxy Worker fourni.'; $('sourceStatus').className='small bad'}
+ try{let j=await getJSON(PMU+'/programme/'+pmuDate()+'?specialisation=INTERNET');$('sourceStatus').textContent='PMU joignable. Programme JSON reçu.';$('sourceStatus').className='small ok'}
+ catch(e){$('sourceStatus').textContent='PMU non joignable depuis ce navigateur : '+e.message+'. Déployer le proxy Worker fourni.';$('sourceStatus').className='small bad'}
 }
 $('externalLinks').innerHTML='<a href="https://www.pmu.fr/turf/" target="_blank" rel="noopener">PMU</a> · <a href="https://www.france-galop.com/fr" target="_blank" rel="noopener">France Galop</a> · <a href="https://www.letrot.com/" target="_blank" rel="noopener">LeTROT</a> · <a href="https://www.turf.bzh/" target="_blank" rel="noopener">Turf.bzh (API avec clé)</a>';
-loadSettings();render();
+function restoreLastRace(){try{const saved=JSON.parse(localStorage.getItem(cacheKey+':lastRace')||'null');if(saved?.currentRace&&Array.isArray(saved.horses)){currentRace=saved.currentRace;horses=saved.horses;render();$('raceInfo').insertAdjacentHTML('beforeend',`<br><span class="tag">Cache local : ${esc(saved.loadedAt||'date inconnue')}</span>`);}}catch(_){localStorage.removeItem(cacheKey+':lastRace')}}
+loadSettings();restoreLastRace();render();
 if('serviceWorker'in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 </script></body></html>
