@@ -16,6 +16,7 @@
 <div class="grid">
 <div><label>Date de course</label><input id="date" type="date"></div>
 <div><label>Réunion</label><select id="meeting"><option value="">Toutes les réunions</option></select></div>
+<div><label>Catégorie ciblée</label><select id="category"><option value="quinte">Quinté+</option><option value="derby">Derby</option><option value="turf">Turf — toutes les courses</option></select></div>
 <div><label>Course</label><select id="race"><option value="">Choisir une course</option></select></div>
 <div><label>Source principale</label><select id="source"><option value="pmu">PMU — flux public</option><option value="turfBzh" disabled>Turf.bzh — intégration non disponible</option></select></div>
 </div>
@@ -97,11 +98,18 @@ async function loadProgramme(){
   setStatus('Échec de collecte : '+e.message+'. Essayez le proxy HTTPS ou vérifiez la connexion.','bad');
  }
 }
+function raceCategory(r){
+ let text=String(r?.libelle||r?.nom||r?.prix||r?.typeCourse||r?.specialite||'').toUpperCase();
+ if(/QUINTE|Q\+|Q5/.test(text))return 'quinte';
+ if(/DERBY/.test(text))return 'derby';
+ return 'turf';
+}
 function fillRaces(){
- let mi=$('meeting').value, list=races.filter(r=>mi===''||String(r._meeting)===mi);
+ let mi=$('meeting').value,category=$('category').value,list=races.filter(r=>(mi===''||String(r._meeting)===mi)&&(category==='turf'||raceCategory(r)===category));
  $('race').innerHTML='<option value="">Choisir une course</option>'+list.map((r,i)=>`<option value="${r._meeting}:${r._race}">R${esc(r.meetingNumber)}C${esc(r.numero||r.numCourse||r._race+1)} — ${esc(r.libelle||r.nom||r.prix||'Course')} (${esc(r.heureDepart||r.heure||'')})</option>`).join('');
 }
 $('meeting').addEventListener('change',fillRaces);
+ $('category').addEventListener('change',fillRaces);
 async function loadRace(){
  if(!$('race').value){setStatus('Choisissez une course.','warn');return}
  let [mi,ri]=$('race').value.split(':').map(Number),m=meetings[mi],r=extractRaces(m)[ri];
