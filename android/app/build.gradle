@@ -1,6 +1,26 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+}
 
-android { namespace 'com.yves.turf'; compileSdk 35
-    defaultConfig { applicationId 'com.yves.turf'; minSdk 23; targetSdk 35; versionCode 1; versionName '3.5.0' }
-    buildTypes { debug { debuggable true; applicationIdSuffix '.debug' } release { minifyEnabled false } }
+android {
+    namespace 'com.yves.turf'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.yves.turf'
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName '3.5.0'
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+            applicationIdSuffix '.debug'
+        }
+        release {
+            minifyEnabled false
+        }
+    }
 }
