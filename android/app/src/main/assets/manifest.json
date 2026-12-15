@@ -1,0 +1,12 @@
+{
+  "name": "YVES TURF 3.5 AUTO",
+  "short_name": "YVES TURF",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f6f9",
+  "theme_color": "#10243a",
+  "description": "Collecte automatique des courses et analyse hippique explicable",
+  "lang": "fr",
+  "dir": "ltr"
+}
